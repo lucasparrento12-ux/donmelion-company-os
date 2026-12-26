@@ -1,0 +1,15 @@
+'use client';
+import Link from 'next/link';
+import type { ReactNode } from 'react';
+import { Mapa } from '@/components/mapa';
+import { useMe } from '@/components/shell';
+import { Page, State } from '@/components/ui';
+import { dt, money, useApi, when } from '@/lib/api';
+const Block = ({ title, items, empty, render }: { title: string; items: any[] | null; empty: string; render: (x: any) => ReactNode }) => (items == null ? null : <div><h3 className="flex justify-between border-t border-linha pt-2">{title}<span className="num text-fraco">{items.length}</span></h3>{items.length ? <ul>{items.slice(0, 6).map((x) => <li key={x.id} className="py-0.5">{render(x)}</li>)}</ul> : <p className="text-fraco">{empty}</p>}</div>);
+export default function Central() {
+  const s = useApi('/dashboard'), { me, can } = useMe(), d = s.data, p = d?.plan, bill = (x: any) => <span className={x.dueDate.slice(0, 10) < d.today ? 'text-alerta' : ''}>{x.type === 'receber' ? 'Receber' : 'Pagar'} {money(x.amount)}: {x.description} ({dt(x.dueDate)})</span>;
+  return <Page title="Central de Comando" desc={`${me.company}, dados ao vivo do banco da empresa`} actions={can('ia', 'escrever') && <Link className="btn btn-f" href="/cerebro">Falar com o Cérebro Mestre</Link>}><State s={s}>{d && <><Mapa data={d} /><div className="grid gap-6 lg:grid-cols-3">
+    <section className="grid content-start gap-3"><h2>Diretor: o que temos para hoje</h2><Block title="Tarefas de hoje" items={p.today} empty="Nenhuma tarefa vence hoje." render={(t) => <>{t.title}{t.employee && <span className="text-fraco">, {t.employee.name}</span>}</>} /><Block title="Atrasadas" items={p.late} empty="Nada atrasado." render={(t) => <span className="text-alerta">{t.title} (era {dt(t.dueDate)})</span>} /><Block title="Próximos 7 dias" items={p.week} empty="Nada marcado na semana." render={(t) => <>{dt(t.dueDate).slice(0, 5)} {t.title}</>} /></section>
+    <section className="grid content-start gap-3"><h2>Prazos e alertas</h2><Block title="Contas vencidas e da semana" items={p.bills} empty="Nenhuma conta vence na semana." render={bill} /><Block title="Clientes aguardando resposta" items={p.waiting} empty="Ninguém esperando." render={(c) => c.name} /><Block title="Reclamações abertas" items={p.complaints} empty="Nenhuma." render={(c) => `${c.customer.name}: ${c.description.slice(0, 70)}`} /><Block title="Estoque para repor" items={d.vendas && d.vendas.lowList.map((x: any) => ({ ...x, id: x.name }))} empty="Nada no mínimo." render={(x) => `${x.name}: ${x.quantity}`} /></section>
+    <section className="grid content-start gap-3"><h2>Atividade</h2><Block title="Agentes trabalhando" items={d.agents.map((n: string, i: number) => ({ id: i, n }))} empty="Nenhum agente trabalhando agora." render={(x) => x.n} /><Block title="Últimas ações" items={d.activity} empty="Nada registrado ainda." render={(a) => <><span className="num text-fraco">{when(a.createdAt)}</span> {a.actor} {a.action} {a.entity}</>} /></section></div></>}</State></Page>;
+}

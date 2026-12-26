@@ -1,0 +1,60 @@
+name: donmelion-company-os
+x-server: &server
+  build: { context: ., dockerfile: infrastructure/Dockerfile, target: server }
+  image: donmelion-server
+  restart: unless-stopped
+  environment: &env
+    DATABASE_URL: postgresql://donmelion:${POSTGRES_PASSWORD:?defina no .env}@db:5432/donmelion
+    REDIS_URL: redis://redis:6379
+    APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?defina no .env}
+    SETUP_TOKEN: ${SETUP_TOKEN:?defina no .env}
+    APP_URL: https://${DOMAIN:-localhost}
+    COOKIE_SECURE: "true"
+    TRUST_PROXY: "1"
+  extra_hosts: ["host.docker.internal:host-gateway"] # para usar o Ollama instalado no servidor
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_USER: donmelion, POSTGRES_DB: donmelion, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?defina no .env}" }
+    volumes: ["dados:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U donmelion"], interval: 5s, timeout: 3s, retries: 20 }
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes: ["fila:/data"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, timeout: 3s, retries: 20 }
+  migrate:
+    <<: *server
+    restart: "no"
+    working_dir: /app/packages/db
+    command: ["node_modules/.bin/prisma", "migrate", "deploy"]
+    depends_on: { db: { condition: service_healthy } }
+  api:
+    <<: *server
+    depends_on: { migrate: { condition: service_completed_successfully }, redis: { condition: service_healthy } }
+    healthcheck: { test: ["CMD", "node", "-e", "fetch('http://localhost:4000/api/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"], interval: 15s, timeout: 5s, retries: 5 }
+  worker:
+    <<: *server
+    command: ["node", "apps/worker/dist/main.js"]
+    depends_on: { migrate: { condition: service_completed_successfully }, redis: { condition: service_healthy } }
+  web:
+    build: { context: ., dockerfile: infrastructure/Dockerfile, target: web }
+    image: donmelion-web
+    restart: unless-stopped
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment: { DOMAIN: "${DOMAIN:-localhost}" }
+    ports: ["80:80", "443:443"]
+    volumes: ["./infrastructure/Caddyfile:/etc/caddy/Caddyfile:ro", "certificados:/data"]
+    depends_on: [api, web]
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: { PGHOST: db, PGUSER: donmelion, PGDATABASE: donmelion, PGPASSWORD: "${POSTGRES_PASSWORD:?defina no .env}", KEEP: "${BACKUP_KEEP:-14}" }
+    volumes: ["./backups:/backups", "./infrastructure/backup.sh:/backup.sh:ro"]
+    entrypoint: ["sh", "/backup.sh"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+volumes: { dados: {}, fila: {}, certificados: {} }

@@ -1,0 +1,2 @@
+{ "name": "@donmelion/worker", "version": "0.1.0", "private": true, "scripts": { "build": "tsc -p tsconfig.json", "start": "node dist/main.js", "dev": "tsc -p tsconfig.json && node --watch dist/main.js" },
+  "dependencies": { "@donmelion/core": "workspace:*", "@donmelion/db": "workspace:*", "bullmq": "^5.81.0", "ioredis": "^5.11.0" }, "devDependencies": { "@types/node": "^22", "typescript": "5.9.3" } }

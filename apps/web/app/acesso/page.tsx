@@ -1,0 +1,6 @@
+'use client';
+import { useEffect, useState } from 'react';
+import { Form } from '@/components/ui';
+import { api, ApiError } from '@/lib/api';
+/** Destino do link de convite ou de nova senha. O código fica depois do #, que não vai para o servidor nem para os registros. */
+export default function Acesso() { const [t, setT] = useState<string | null>(null); useEffect(() => { setT(location.hash.slice(1)); history.replaceState(null, '', location.pathname); }, []); return <main className="grid min-h-dvh place-items-center p-4"><section className="painel w-[min(440px,100%)] p-7"><h1 className="mb-1">Crie a sua senha</h1><p className="mb-5 text-fraco">Este link vale uma vez só.</p>{t === '' ? <p role="alert">O link está incompleto. Abra de novo o link que você recebeu.</p> : <Form label="Salvar e entrar" fields={[{ k: 'password', label: 'Nova senha', type: 'password', required: true, hint: 'Ao menos 10 caracteres.' }, { k: 'again', label: 'Repita a senha', type: 'password', required: true }]} submit={async (v) => { if (v.password !== v.again) throw new ApiError(0, 'As senhas não são iguais.', { again: 'Diferente da primeira' }); await api('/auth/accept', 'POST', { token: t, password: v.password }); location.assign('/'); }} />}</section></main>; }

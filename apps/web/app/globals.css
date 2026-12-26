@@ -1,0 +1,22 @@
+@import "tailwindcss";
+/* DONMELION: preto profundo, azul-marinho e grafite; ciano só para o que é ativo, limão só para "em dia", laranja só para alerta. */
+@theme {
+  --color-fundo: #05080d; --color-painel: #0b121c; --color-grafite: #141d29; --color-linha: #22303f; --color-gelo: #eaf2f8; --color-texto: #b6c5d3; --color-fraco: #7d90a3;
+  --color-ciano: #56c7e6; --color-limao: #b9ec4a; --color-alerta: #ff8a3d; --color-erro: #ff6b5e;
+  --font-corpo: "Saira Semi Condensed", "Arial Narrow", system-ui, sans-serif; --font-titulo: "Saira Condensed", "Arial Narrow", system-ui, sans-serif;
+}
+html, body { height: 100%; } body { background: radial-gradient(90% 60% at 60% -10%, #0f2234 0, transparent 60%), var(--color-fundo); color: var(--color-texto); font-family: var(--font-corpo); font-size: 16px; line-height: 1.45; color-scheme: dark; }
+h1, h2, h3 { font-family: var(--font-titulo); color: var(--color-gelo); font-weight: 600; line-height: 1.15; text-wrap: balance; } h1 { font-size: 30px; } h2 { font-size: 21px; } h3 { font-size: 17px; }
+:focus-visible { outline: 2px solid var(--color-ciano); outline-offset: 2px; }
+@layer components {
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 14px; border: 1px solid var(--color-linha); background: var(--color-grafite); color: var(--color-gelo); font-weight: 500; cursor: pointer; white-space: nowrap; transition: border-color .15s, background .15s; }
+  .btn:hover { border-color: var(--color-ciano); } .btn:disabled { opacity: .5; cursor: default; } .btn-f { background: var(--color-ciano); color: #04212b; border-color: var(--color-ciano); } .btn-p { color: var(--color-erro); }
+  .campo { width: 100%; min-height: 42px; padding: 8px 12px; background: #070c13; border: 1px solid var(--color-linha); color: var(--color-gelo); } .campo:focus { border-color: var(--color-ciano); outline: none; }
+  .painel { background: color-mix(in srgb, var(--color-painel) 86%, transparent); border: 1px solid var(--color-linha); backdrop-filter: blur(8px); }
+  .selo { font: 600 13px/1 var(--font-titulo); padding: 5px 8px; border: 1px solid var(--color-linha); color: var(--color-texto); white-space: nowrap; } .selo.ok { background: var(--color-limao); border-color: var(--color-limao); color: #162000; } .selo.alerta { border-color: var(--color-alerta); color: #ffc49d; }
+  .lk { color: var(--color-ciano); cursor: pointer; min-height: 32px; } .lk:hover { text-decoration: underline; text-underline-offset: 3px; } .espera { border: 1px dashed var(--color-alerta); color: #ffd3b5; padding: 10px 14px; }
+}
+.num { font-variant-numeric: tabular-nums; }
+.react-flow { --xy-background-color: transparent; } .react-flow__attribution { display: none; } .react-flow__controls button { background: var(--color-grafite) !important; fill: var(--color-gelo) !important; border-color: var(--color-linha) !important; }
+.react-flow__handle { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

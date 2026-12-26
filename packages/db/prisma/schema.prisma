@@ -1,0 +1,668 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Empresa, acesso e auditoria ----------
+model Company {
+  id        String   @id @default(cuid())
+  name      String
+  settings  Json     @default("{}") // metas, limites de IA, moeda
+  createdAt DateTime @default(now())
+  users     User[]
+  roles     Role[]
+}
+
+model Permission {
+  key         String           @id // area:acao
+  description String
+  roles       RolePermission[]
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  companyId   String
+  company     Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  key         String // administrador, gestor, coordenador, colaborador, visualizador
+  name        String
+  permissions RolePermission[]
+  users       User[]
+
+  @@unique([companyId, key])
+}
+
+model RolePermission {
+  roleId        String
+  permissionKey String
+  role          Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission    Permission @relation(fields: [permissionKey], references: [key])
+
+  @@id([roleId, permissionKey])
+}
+
+model User {
+  id           String    @id @default(cuid())
+  companyId    String
+  company      Company   @relation(fields: [companyId], references: [id])
+  roleId       String
+  role         Role      @relation(fields: [roleId], references: [id])
+  email        String    @unique
+  name         String
+  passwordHash String?
+  active       Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  lastLoginAt  DateTime?
+  sessions     Session[]
+  tokens       AccessToken[]
+  employee     Employee?
+
+  @@index([companyId])
+}
+
+model Session {
+  id         String   @id @default(cuid())
+  tokenHash  String   @unique
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+  expiresAt  DateTime
+
+  @@index([userId])
+}
+
+model AccessToken { // convite e redefinição de senha: uso único
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  kind      String // convite | senha
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  companyId String
+  userId    String?
+  actor     String // nome de quem fez: pessoa, agente ou automação
+  action    String
+  entity    String
+  entityId  String?
+  before    Json?
+  after     Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([companyId, createdAt])
+  @@index([companyId, entity, entityId])
+}
+
+model Department {
+  id        String     @id @default(cuid())
+  companyId String
+  key       String // vendas, marketing, clientes, equipe, dinheiro, organizacao
+  name      String
+  position  Int
+  employees Employee[]
+
+  @@unique([companyId, key])
+}
+
+model Employee {
+  id               String       @id @default(cuid())
+  companyId        String
+  userId           String?      @unique
+  user             User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  departmentId     String?
+  department       Department?  @relation(fields: [departmentId], references: [id])
+  name             String
+  position         String?
+  email            String?
+  phone            String?
+  responsibilities String?
+  goal             String?
+  active           Boolean      @default(true)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  tasks            Task[]
+  opportunities    Opportunity[]
+  sales            Sale[]
+  complaints       Complaint[]
+  enrollments      Enrollment[]
+
+  @@index([companyId])
+}
+
+// ---------- Clientes ----------
+model Customer {
+  id          String        @id @default(cuid())
+  companyId   String
+  name        String
+  phone       String?
+  email       String?
+  city        String?
+  segment     String?
+  preferences String?
+  source      String?
+  original    Json? // linha original da planilha importada
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  messages    Conversation[]
+  complaints  Complaint[]
+  reviews     Review[]
+  opportunities Opportunity[]
+  sales       Sale[]
+  entries     FinancialEntry[]
+
+  @@index([companyId, name])
+}
+
+model Conversation { // uma linha por mensagem ou anotação
+  id         String   @id @default(cuid())
+  companyId  String
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  direction  String // recebida | enviada | nota
+  channel    String
+  body       String
+  author     String?
+  createdAt  DateTime @default(now())
+
+  @@index([companyId, customerId, createdAt])
+}
+
+model Complaint {
+  id          String    @id @default(cuid())
+  companyId   String
+  customerId  String
+  customer    Customer  @relation(fields: [customerId], references: [id])
+  employeeId  String?
+  employee    Employee? @relation(fields: [employeeId], references: [id])
+  description String
+  priority    String    @default("media")
+  status      String    @default("aberta") // aberta | andamento | resolvida
+  dueDate     DateTime? @db.Date
+  answer      String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([companyId, status])
+}
+
+model Review {
+  id         String   @id @default(cuid())
+  companyId  String
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id])
+  score      Int
+  comment    String?
+  createdAt  DateTime @default(now())
+
+  @@index([companyId])
+}
+
+// ---------- Produtos, estoque e vendas ----------
+model Product {
+  id         String    @id @default(cuid())
+  companyId  String
+  sku        String?
+  name       String
+  category   String?
+  price      Decimal   @db.Decimal(14, 2)
+  cost       Decimal?  @db.Decimal(14, 2) // nulo = custo pendente, nunca zero presumido
+  active     Boolean   @default(true)
+  original   Json?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  inventory  Inventory?
+  movements  InventoryMovement[]
+  items      SaleItem[]
+
+  @@unique([companyId, sku])
+  @@index([companyId, name])
+}
+
+model Inventory {
+  productId String  @id
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  companyId String
+  quantity  Int     @default(0)
+  minimum   Int     @default(0)
+
+  @@index([companyId])
+}
+
+model InventoryMovement {
+  id        String   @id @default(cuid())
+  companyId String
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity  Int // positivo entra, negativo sai
+  balance   Int
+  reason    String // venda | cancelamento | entrada | saida | contagem | importacao
+  note      String?
+  saleId    String?
+  actor     String?
+  createdAt DateTime @default(now())
+
+  @@index([companyId, productId, createdAt])
+}
+
+model PipelineStage {
+  id            String        @id @default(cuid())
+  companyId     String
+  name          String
+  position      Int
+  won           Boolean       @default(false)
+  opportunities Opportunity[]
+
+  @@index([companyId, position])
+}
+
+model Opportunity {
+  id         String         @id @default(cuid())
+  companyId  String
+  title      String
+  customerId String?
+  customer   Customer?      @relation(fields: [customerId], references: [id])
+  employeeId String?
+  employee   Employee?      @relation(fields: [employeeId], references: [id])
+  stageId    String
+  stage      PipelineStage  @relation(fields: [stageId], references: [id])
+  value      Decimal?       @db.Decimal(14, 2)
+  notes      String?
+  lost       Boolean        @default(false)
+  closedAt   DateTime?
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+  sales      Sale[]
+
+  @@index([companyId, stageId])
+}
+
+model Sale {
+  id            String       @id @default(cuid())
+  companyId     String
+  number        Int
+  customerId    String?
+  customer      Customer?    @relation(fields: [customerId], references: [id])
+  employeeId    String?
+  employee      Employee?    @relation(fields: [employeeId], references: [id])
+  opportunityId String?
+  opportunity   Opportunity? @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
+  status        String       @default("concluida") // concluida | cancelada
+  subtotal      Decimal      @db.Decimal(14, 2)
+  discount      Decimal      @default(0) @db.Decimal(14, 2)
+  total         Decimal      @db.Decimal(14, 2)
+  idempotencyKey String?
+  createdAt     DateTime     @default(now())
+  canceledAt    DateTime?
+  items         SaleItem[]
+  entries       FinancialEntry[]
+
+  @@unique([companyId, number])
+  @@unique([companyId, idempotencyKey])
+  @@index([companyId, createdAt])
+}
+
+model SaleItem {
+  id        String   @id @default(cuid())
+  saleId    String
+  sale      Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id])
+  name      String
+  quantity  Int
+  price     Decimal  @db.Decimal(14, 2)
+  cost      Decimal? @db.Decimal(14, 2) // custo na hora da venda; nulo = pendente
+
+  @@index([saleId])
+}
+
+// ---------- Dinheiro ----------
+// Contas a receber, a pagar e despesas são o mesmo lançamento com tipo diferente; baixas ficam em Payment.
+model FinancialEntry {
+  id             String    @id @default(cuid())
+  companyId      String
+  type           String // receber | pagar
+  description    String
+  category       String?
+  amount         Decimal   @db.Decimal(14, 2) // valor original
+  competenceDate DateTime  @db.Date
+  dueDate        DateTime  @db.Date
+  status         String    @default("pendente") // pendente | agendada | enviada | paga | cancelada (atrasada é calculada)
+  customerId     String?
+  customer       Customer? @relation(fields: [customerId], references: [id])
+  saleId         String?
+  sale           Sale?     @relation(fields: [saleId], references: [id])
+  installment    String?
+  groupId        String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  payments       Payment[]
+
+  @@index([companyId, status, dueDate])
+  @@index([companyId, competenceDate])
+}
+
+model Payment {
+  id         String         @id @default(cuid())
+  companyId  String
+  entryId    String
+  entry      FinancialEntry @relation(fields: [entryId], references: [id])
+  paidAt     DateTime       @db.Date
+  amount     Decimal        @db.Decimal(14, 2) // valor que entrou ou saiu de fato
+  discount   Decimal        @default(0) @db.Decimal(14, 2)
+  fee        Decimal        @default(0) @db.Decimal(14, 2)
+  method     String?
+  reconciled Boolean        @default(false)
+  reversedAt DateTime? // estorno: a baixa nunca é apagada
+  createdBy  String?
+  createdAt  DateTime       @default(now())
+
+  @@index([companyId, paidAt])
+}
+
+// ---------- Marketing ----------
+model Campaign {
+  id        String    @id @default(cuid())
+  companyId String
+  name      String
+  objective String?
+  strategy  String?
+  channel   String?
+  startDate DateTime? @db.Date
+  endDate   DateTime? @db.Date
+  budget    Decimal?  @db.Decimal(14, 2)
+  goal      String?
+  result    String?
+  status    String    @default("planejada")
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  contents  Content[]
+
+  @@index([companyId])
+}
+
+model Content {
+  id         String    @id @default(cuid())
+  companyId  String
+  campaignId String?
+  campaign   Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  title      String
+  format     String    @default("post")
+  stage      String    @default("ideia") // ideia | planejamento | producao | revisao | aprovacao | publicacao
+  plannedFor DateTime? @db.Date
+  body       String?
+  link       String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([companyId, stage])
+}
+
+// ---------- Organização ----------
+model Project {
+  id        String    @id @default(cuid())
+  companyId String
+  name      String
+  objective String?
+  process   String?
+  startDate DateTime? @db.Date
+  endDate   DateTime? @db.Date
+  status    String    @default("andamento")
+  origin    String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  tasks     Task[]
+
+  @@index([companyId])
+}
+
+model Task {
+  id         String    @id @default(cuid())
+  companyId  String
+  projectId  String?
+  project    Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  parentId   String?
+  parent     Task?     @relation("sub", fields: [parentId], references: [id], onDelete: Cascade)
+  children   Task[]    @relation("sub")
+  employeeId String?
+  employee   Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  department String?
+  title      String
+  notes      String?
+  checklist  Json      @default("[]") // [{ texto, feito }]
+  priority   String    @default("media")
+  status     String    @default("afazer") // afazer | fazendo | revisao | feito
+  startDate  DateTime? @db.Date
+  dueDate    DateTime? @db.Date
+  doneAt     DateTime?
+  origin     String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([companyId, status, dueDate])
+  @@index([employeeId])
+}
+
+// ---------- Treinamentos ----------
+model Course {
+  id          String       @id @default(cuid())
+  companyId   String
+  title       String
+  category    String?
+  description String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  lessons     Lesson[]
+  enrollments Enrollment[]
+
+  @@index([companyId])
+}
+
+model Lesson {
+  id       String           @id @default(cuid())
+  companyId String
+  courseId String
+  course   Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  title    String
+  url      String?
+  position Int              @default(0)
+  progress LessonProgress[]
+
+  @@index([courseId])
+}
+
+model Enrollment {
+  id          String           @id @default(cuid())
+  companyId   String
+  courseId    String
+  course      Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  employeeId  String
+  employee    Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  dueDate     DateTime?        @db.Date
+  grade       Decimal?         @db.Decimal(4, 2)
+  completedAt DateTime?
+  createdAt   DateTime         @default(now())
+  progress    LessonProgress[]
+
+  @@unique([courseId, employeeId])
+}
+
+model LessonProgress {
+  enrollmentId String
+  lessonId     String
+  enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  lesson       Lesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  doneAt       DateTime   @default(now())
+
+  @@id([enrollmentId, lessonId])
+}
+
+// ---------- Eventos, automações e notificações ----------
+model OutboxEvent { // gravado na mesma transação do fato; o worker publica na fila
+  id          String    @id @default(cuid())
+  companyId   String
+  type        String
+  payload     Json
+  dedupeKey   String?
+  createdAt   DateTime  @default(now())
+  publishedAt DateTime?
+
+  @@unique([companyId, dedupeKey])
+  @@index([publishedAt, createdAt])
+}
+
+model Automation {
+  id        String          @id @default(cuid())
+  companyId String
+  name      String
+  trigger   String
+  condition Json? // { campo, op, valor }
+  actions   Json // [{ tipo, ... }]
+  active    Boolean         @default(true)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  runs      AutomationRun[]
+
+  @@index([companyId, trigger, active])
+}
+
+model AutomationRun {
+  id           String     @id @default(cuid())
+  companyId    String
+  automationId String
+  automation   Automation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  eventId      String
+  status       String // concluida | falhou | ignorada
+  attempts     Int        @default(1)
+  detail       String?
+  createdAt    DateTime   @default(now())
+
+  @@unique([automationId, eventId])
+  @@index([companyId, createdAt])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  companyId String
+  area      String // quem pode ler a área recebe
+  userId    String? // preenchido quando é só de uma pessoa
+  type      String
+  text      String
+  createdAt DateTime  @default(now())
+  reads     NotificationRead[]
+
+  @@index([companyId, createdAt])
+}
+
+model NotificationRead {
+  notificationId String
+  userId         String
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  readAt         DateTime     @default(now())
+
+  @@id([notificationId, userId])
+}
+
+// ---------- Inteligência ----------
+model AIProvider {
+  id           String    @id @default(cuid())
+  companyId    String
+  kind         String // anthropic | openai | gemini | deepseek | ollama | compativel
+  name         String
+  baseUrl      String?
+  encryptedKey String?
+  keyHint      String?
+  active       Boolean   @default(true)
+  priority     Int       @default(100) // menor primeiro
+  monthlyLimit Decimal?  @db.Decimal(10, 2) // US$
+  lastError    String?
+  lastOkAt     DateTime?
+  createdAt    DateTime  @default(now())
+  models       AIModel[]
+
+  @@index([companyId])
+}
+
+model AIModel {
+  id          String     @id @default(cuid())
+  companyId   String
+  providerId  String
+  provider    AIProvider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  name        String
+  active      Boolean    @default(false)
+  inputPrice  Decimal?   @db.Decimal(10, 4) // US$ por milhão de tokens
+  outputPrice Decimal?   @db.Decimal(10, 4)
+
+  @@unique([providerId, name])
+}
+
+model AIUsage {
+  id           String   @id @default(cuid())
+  companyId    String
+  providerId   String
+  model        String
+  agentKey     String?
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  costUsd      Decimal? @db.Decimal(12, 6) // nulo = preço não informado
+  ok           Boolean
+  error        String?
+  ms           Int
+  createdAt    DateTime @default(now())
+
+  @@index([companyId, createdAt])
+}
+
+model Agent {
+  id           String     @id @default(cuid())
+  companyId    String
+  key          String
+  name         String
+  initials     String
+  specialty    String
+  description  String
+  instructions String
+  areas        String[] // ferramentas autorizadas: áreas que pode ler
+  memory       String?
+  modelId      String?
+  active       Boolean    @default(true)
+  position     Int
+  runs         AgentRun[]
+
+  @@unique([companyId, key])
+}
+
+model AgentRun {
+  id          String     @id @default(cuid())
+  companyId   String
+  agentId     String
+  agent       Agent      @relation(fields: [agentId], references: [id])
+  parentId    String?
+  parent      AgentRun?  @relation("deleg", fields: [parentId], references: [id], onDelete: Cascade)
+  children    AgentRun[] @relation("deleg")
+  userId      String
+  requestedBy String
+  prompt      String
+  status      String     @default("fila") // fila | executando | concluida | falhou
+  step        String?
+  answer      String?
+  error       String?
+  model       String?
+  ms          Int?
+  proposal    Json? // projeto proposto; só vira registro com aprovação
+  proposalStatus String? // pendente | aprovada | recusada
+  createdAt   DateTime   @default(now())
+  finishedAt  DateTime?
+
+  @@index([companyId, createdAt])
+  @@index([agentId, createdAt])
+}
